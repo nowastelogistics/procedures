@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { readFile } from 'node:fs/promises';
 import { describe, it } from 'node:test';
+import { Evaluator, Lexer, Parser, data } from '@actions/expressions';
 import { parse } from 'yaml';
 
 const AsyncFunction = Object.getPrototypeOf(async () => {}).constructor;
@@ -113,4 +114,24 @@ describe('required.yml', async () => {
     assert.equal((await gate({ changes: result('failure'), integrationtests: result('skipped'), wmanapi: result('skipped') }, '')).length, 1);
     assert.equal((await gate({}, 'true')).length, 1);
   });
+});
+
+describe('github_hosted runner choice', async () => {
+  const runsOn = (workflow, inputs) => {
+    const source = Object.values(workflow.jobs)[0]['runs-on'].replace(/^\$\{\{\s*|\s*\}\}$/g, '');
+    const expression = new Parser(new Lexer(source).lex().tokens, ['inputs'], []).parse();
+    const result = new Evaluator(expression, JSON.parse(JSON.stringify({ inputs }), data.reviver), new Map()).evaluate();
+    return JSON.parse(JSON.stringify(result, data.replacer));
+  };
+
+  for (const file of ['docs-only.yml', 'required.yml', 'integration-tests-linux.yml']) {
+    it(file + ' keeps the self-hosted Linux runner unless the caller sets github_hosted', async () => {
+      const workflow = await readWorkflow(file);
+      const input = workflow.on.workflow_call.inputs.github_hosted;
+      assert.deepEqual({ type: input.type, required: input.required, default: input.default }, { type: 'boolean', required: false, default: false });
+      assert.deepEqual(runsOn(workflow, { github_hosted: input.default }), ['self-hosted', 'Linux']);
+      assert.deepEqual(runsOn(workflow, {}), ['self-hosted', 'Linux']);
+      assert.equal(runsOn(workflow, { github_hosted: true }), 'ubuntu-24.04');
+    });
+  }
 });
