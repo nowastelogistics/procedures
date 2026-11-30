@@ -9,6 +9,11 @@ on:
         description: Newline-separated globs of the files a pull request may change without build and tests; `*` stays within a folder, `**` crosses folders.
         required: true
         type: string
+      github_hosted:
+        description: Run on a GitHub-hosted runner instead of the self-hosted Linux runners, so this seconds-long job does not wait in their queue.
+        required: false
+        type: boolean
+        default: false
     outputs:
       docs_only:
         description: "'true' when every file the pull request changes is allow-listed, otherwise 'false'."
@@ -16,7 +21,7 @@ on:
 
 jobs:
   changes:
-    runs-on: ['self-hosted', 'Linux']
+    runs-on: ${{ inputs.github_hosted && 'ubuntu-24.04' || fromJSON('["self-hosted", "Linux"]') }}
     permissions:
       contents: read
       pull-requests: read
