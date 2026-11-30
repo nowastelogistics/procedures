@@ -41,8 +41,9 @@ describe('docs-only.yml', async () => {
   const classify = async (filenames, options = {}) =>
     (await runScript(step, { ALLOWED_PATHS: options.allowList ?? allowList }, { files: filenames.map(f => typeof f === 'string' ? { filename: f } : f), ...options })).outputs.docs_only;
 
-  it('runs on the self-hosted Linux runner and exposes docs_only', () => {
-    assert.deepEqual(job['runs-on'], ['self-hosted', 'Linux']);
+  it('runs on the self-hosted Linux runner unless the caller asks for a GitHub-hosted one, and exposes docs_only', () => {
+    assert.equal(job['runs-on'], "${{ inputs.github_hosted && 'ubuntu-24.04' || fromJSON('[\"self-hosted\", \"Linux\"]') }}");
+    assert.deepEqual({ type: workflow.on.workflow_call.inputs.github_hosted.type, required: workflow.on.workflow_call.inputs.github_hosted.required, default: workflow.on.workflow_call.inputs.github_hosted.default }, { type: 'boolean', required: false, default: false });
     assert.equal(workflow.on.workflow_call.outputs.docs_only.value, '${{ jobs.changes.outputs.docs_only }}');
     assert.equal(job.outputs.docs_only, '${{ steps.classify.outputs.docs_only }}');
     assert.equal(job.permissions['pull-requests'], 'read');
@@ -84,10 +85,11 @@ describe('required.yml', async () => {
   const gate = async (results, docsOnly) => (await runScript(step, { RESULTS: JSON.stringify(results), DOCS_ONLY: docsOnly })).failures;
   const result = r => ({ result: r, outputs: {} });
 
-  it('runs on the self-hosted Linux runner with no token permissions', () => {
-    assert.deepEqual(job['runs-on'], ['self-hosted', 'Linux']);
+  it('runs on the self-hosted Linux runner unless the caller asks for a GitHub-hosted one, with no token permissions', () => {
+    assert.equal(job['runs-on'], "${{ inputs.github_hosted && 'ubuntu-24.04' || fromJSON('[\"self-hosted\", \"Linux\"]') }}");
     assert.deepEqual(job.permissions, {});
-    assert.deepEqual(Object.keys(workflow.on.workflow_call.inputs).sort(), ['docs_only', 'results']);
+    assert.deepEqual(Object.keys(workflow.on.workflow_call.inputs).sort(), ['docs_only', 'github_hosted', 'results']);
+    assert.deepEqual({ type: workflow.on.workflow_call.inputs.github_hosted.type, required: workflow.on.workflow_call.inputs.github_hosted.required, default: workflow.on.workflow_call.inputs.github_hosted.default }, { type: 'boolean', required: false, default: false });
   });
 
   it('passes when every job succeeded', async () => {
