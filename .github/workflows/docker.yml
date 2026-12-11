@@ -270,11 +270,46 @@ jobs:
     - name: Install cosign
       uses: sigstore/cosign-installer@756fe2d284c7292c4e9b62c8a28f1e5629c59532 # v4.1.3
 
+    - name: Prepare WMan Development signing retry
+      if: github.repository == 'nowastelogistics/WMan.Api' && startsWith(github.ref, 'refs/heads/release/')
+      shell: bash
+      run: |
+        if [[ ! "$GITHUB_REF" =~ ^refs/heads/release/[0-9]{4}\.[0-9]{1,2}\.[0-9]+$ ]]; then
+          exit 0
+        fi
+        retry_script=$(mktemp "$RUNNER_TEMP/wman-rekor-retry.XXXXXX")
+        cat > "$retry_script" <<'RETRY_SCRIPT'
+        #!/usr/bin/env bash
+        set -euo pipefail
+
+        output=$(mktemp)
+        trap 'rm -f -- "$output"' EXIT
+        for attempt in 1 2 3; do
+          if "$@" > "$output" 2>&1; then
+            cat "$output"
+            exit 0
+          else
+            status=$?
+          fi
+          cat "$output" >&2
+          if [[ $attempt -eq 3 ]] || ! grep -Eq 'Post "https://rekor\.sigstore\.dev/api/v1/log/entries".*status 500:.*unexpected result from transparency log' "$output"; then
+            exit "$status"
+          fi
+          echo "Rekor returned HTTP 500; retrying the same command after $((attempt * 15)) seconds." >&2
+          sleep "$((attempt * 15))"
+        done
+        RETRY_SCRIPT
+        echo "WMAN_DEV_REKOR_RETRY=$retry_script" >> "$GITHUB_ENV"
+
     - name: Sign published image
       env:
         IMAGE_REF: ${{ secrets.docker_server_url }}/${{ secrets.docker_server_username }}/${{ inputs.docker_image_name }}@${{ needs.build.outputs.image_digest }}
       run: |
-        cosign sign --yes "$IMAGE_REF"
+        if [[ -n "${WMAN_DEV_REKOR_RETRY:-}" ]]; then
+          bash "$WMAN_DEV_REKOR_RETRY" cosign sign --yes "$IMAGE_REF"
+        else
+          cosign sign --yes "$IMAGE_REF"
+        fi
 
     - name: Generate SBOM
       uses: anchore/sbom-action@e22c389904149dbc22b58101806040fa8d37a610 # v0.24.0
@@ -293,7 +328,11 @@ jobs:
         IMAGE_REF: ${{ secrets.docker_server_url }}/${{ secrets.docker_server_username }}/${{ inputs.docker_image_name }}@${{ needs.build.outputs.image_digest }}
         SBOM_FILE: ${{ github.workspace }}/${{ inputs.docker_image_name }}-sbom.spdx.json
       run: |
-        cosign attest --yes --predicate "$SBOM_FILE" --type spdxjson "$IMAGE_REF"
+        if [[ -n "${WMAN_DEV_REKOR_RETRY:-}" ]]; then
+          bash "$WMAN_DEV_REKOR_RETRY" cosign attest --yes --predicate "$SBOM_FILE" --type spdxjson "$IMAGE_REF"
+        else
+          cosign attest --yes --predicate "$SBOM_FILE" --type spdxjson "$IMAGE_REF"
+        fi
 
     - name: Install Octopus CLI
       uses: OctopusDeploy/install-octopus-cli-action@53672953fdc83eef118faf7ac9f15638424bdd3f # v4.1.0
