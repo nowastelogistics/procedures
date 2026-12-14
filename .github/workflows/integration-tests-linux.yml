@@ -6,6 +6,11 @@ on:
       project_test_file_path:
         required: true
         type: string
+      github_hosted:
+        description: Run on a GitHub-hosted runner instead of the self-hosted Linux runners. For test projects that need nothing from the internal network.
+        required: false
+        type: boolean
+        default: false
     secrets:
         nuget_github_server_url:
           required: true
@@ -16,7 +21,7 @@ on:
 
 jobs:
   build:
-    runs-on: ['self-hosted', 'Linux']
+    runs-on: ${{ inputs.github_hosted && 'ubuntu-24.04' || fromJSON('["self-hosted", "Linux"]') }}
 
     steps:
     - name: Checkout source

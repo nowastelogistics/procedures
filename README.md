@@ -53,7 +53,10 @@ removed afterward; it supplies both BuildKit and the smoke command.
 `required.yml` is the one check branch protection requires (NWL-5649), so protection does
 not depend on each repo's job names. `docs-only.yml` tells the caller whether a pull request
 changes only the files its `allowed_paths` globs list (`*` within a folder, `**` across
-folders); the caller then skips its build and tests. Both run on the self-hosted Linux runner.
+folders); the caller then skips its build and tests. Both run on the self-hosted Linux runner
+unless the caller passes `github_hosted: true`; then they run on a GitHub-hosted runner and
+do not wait in the self-hosted queue. `integration-tests-linux.yml` takes the same input, for
+a test project that needs nothing from the internal network.
 
 ```yaml
 jobs:
